@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../actions/action_result.dart';
+import '../llm/llm_adapter.dart';
 import '../llm/llm_message.dart';
 import '../memory/memory_entry.dart';
 
@@ -21,17 +23,34 @@ class PromptBuilder {
       LlmMessage.user('Goal: $goal');
 
   /// Returns a user message for the current scene.
-  LlmMessage buildSceneMessage(String sceneJson) =>
-      LlmMessage.user('Current screen JSON:\n$sceneJson');
+  ///
+  /// When [imageBase64] is provided it is attached as a real image on the
+  /// message (multimodal content), not embedded in the JSON text.
+  LlmMessage buildSceneMessage(
+    String sceneJson, {
+    String? imageBase64,
+    String? imageMimeType,
+  }) =>
+      LlmMessage(
+        role: LlmRole.user,
+        content: 'Current screen JSON:\n$sceneJson',
+        imageBase64: imageBase64,
+        imageMimeType: imageMimeType,
+      );
 
-  /// Returns assistant + user messages for action results.
-  List<LlmMessage> buildActionResultMessages(
-      List<Map<String, Object?>> actionResults) {
+  /// Returns one assistant message carrying [executed] tool calls plus one
+  /// tool-result message per call — the standard tool-history pairing.
+  List<LlmMessage> buildToolHistory(
+      List<MapEntry<LlmToolCall, ActionResult>> executed) {
+    if (executed.isEmpty) return const <LlmMessage>[];
     return [
-      LlmMessage.assistant(
-          'Selected actions JSON:\n${jsonEncode(actionResults)}'),
-      LlmMessage.user(
-          'Action results JSON:\n${jsonEncode(actionResults.map((entry) => entry['result']).toList())}'),
+      LlmMessage.assistantWithToolCalls(
+          executed.map((e) => e.key).toList(growable: false)),
+      for (final entry in executed)
+        LlmMessage.tool(
+          entry.key.id,
+          jsonEncode(entry.value.toJson()),
+        ),
     ];
   }
 

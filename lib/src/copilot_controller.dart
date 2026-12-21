@@ -35,6 +35,8 @@ class CopilotController {
 
   Future<CopilotRunResult>? _activeRun;
 
+  bool _cancelRequested = false;
+
   /// Broadcast stream of progress and lifecycle events.
   ///
   /// Emits [CopilotStarted], [CopilotSceneCaptured], [CopilotLlmRequestStarted],
@@ -70,10 +72,12 @@ class CopilotController {
       return Future<CopilotRunResult>.value(
           const CopilotFailed('A copilot run is already active.'));
     }
+    _cancelRequested = false;
     final session = CopilotSession(
       goal: trimmedGoal,
       config: config,
       emit: _emit,
+      isCancelled: () => _cancelRequested,
     );
     final run = session.run();
     _activeRun = run;
@@ -82,6 +86,15 @@ class CopilotController {
         _activeRun = null;
       }
     });
+  }
+
+  /// Cancels the active run, if any.
+  ///
+  /// Cancellation takes effect at the next step boundary: an in-flight LLM
+  /// request is awaited, but its tool calls are never executed, and the run
+  /// completes with [CopilotCancelled]. Safe to call when no run is active.
+  void cancel() {
+    _cancelRequested = true;
   }
 
   /// Releases event stream resources.

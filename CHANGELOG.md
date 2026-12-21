@@ -1,3 +1,46 @@
+## 1.0.0
+
+First stable release. Everything since 0.12.0, hardened for production use.
+
+### New providers
+
+- Added `AnthropicLlmAdapter` (Claude models, native `/v1/messages` API: top-level `system`, `tool_use`/`tool_result` blocks, base64 images).
+- Added `GeminiLlmAdapter` (Gemini models, native `generateContent` API: `systemInstruction`, `functionCall`/`functionResponse` parts, `inlineData` images; schema sanitized to Gemini's uppercase-type dialect).
+- All three adapters share one conversion contract: the internal history uses OpenAI-style `tool_calls`/`role: tool` messages, and each adapter translates losslessly to its provider's native format (including merging consecutive same-role messages where the provider requires it).
+
+### New: packaged UI widget
+
+- Added `CopilotPanel` — a drop-in prompt field with Run/Cancel, live event feed, and status line. Use it bare inside `CopilotApp`, or pass an explicit `controller`.
+
+### New: run control
+
+- Added `CopilotController.cancel()` — stops the active run at the next step boundary; a response that arrives after cancellation is never executed. Safe to call when idle.
+- Added `CopilotConfig.llmTimeout` (default 60s, `Duration.zero` disables) — bounds every LLM request so a hung provider call fails the run with a clear reason instead of hanging forever.
+
+### Fixed: linear, provider-correct tool history
+
+- The loop no longer re-sends the entire accumulated action-result history on every step (that grew token cost quadratically and used a fake assistant message). Each step now appends one assistant `tool_calls` message plus one `tool` result message per executed call — the standard shape every provider expects.
+
+### Fixed: screenshots are actually visible to the model
+
+- Screenshot fallback now travels as a real multimodal content part (OpenAI `image_url`, Anthropic base64 image block, Gemini `inlineData`) instead of base64 text stuffed into the scene JSON, which no vision model could see. `SceneEnhancer` is no longer used by the session (the class remains exported for direct use).
+
+### Security
+
+- README and example now steer you away from embedding a raw API key in the app binary (extractable by anyone). The example reads `--dart-define` values — ideally an `OPENAI_ENDPOINT` pointing at a backend proxy — and ships a minimal Cloudflare Worker proxy (`example/backend_proxy/worker.js`) that injects the key server-side.
+
+### Example & repo hygiene
+
+- Example app no longer needs `build_runner`/`envied` codegen: config comes from `String.fromEnvironment`, so a fresh clone passes `flutter analyze` at the repo root with zero setup.
+- Added GitHub Actions CI (`analyze` + `test` on every push/PR).
+
+### Breaking changes (vs 0.12.0)
+
+- `PromptBuilder.buildActionResultMessages` removed; use `buildToolHistory`.
+- `CopilotSession` no longer accepts a `SceneEnhancer` constructor parameter.
+- `LlmMessage` gained `toolCalls`, `imageBase64`, and `imageMimeType` fields (additive, non-breaking for readers; constructors unchanged).
+- Custom tools (from the 0.13.0 line): see the 0.13.0 section below — `CopilotConfig.customActionTools` is required for custom handlers to be visible to the model.
+
 ## 0.13.0
 
 - Added `CopilotConfig.customActionTools` — custom tool descriptors merged into the LLM tool definitions. Without this, registered `customActions` were invisible to the model, which only ever saw the 18 built-in tools.

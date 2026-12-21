@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/widgets.dart' hide DismissAction, ScrollAction;
 
 import 'actions/action_executor.dart';
@@ -8,6 +6,7 @@ import 'actions/copilot_action.dart';
 import 'actions/custom_action.dart';
 import 'analytics/copilot_metrics.dart';
 import 'llm/llm_adapter.dart';
+import 'llm/openai_llm_adapter.dart' show LlmException;
 import 'llm/llm_message.dart';
 import 'llm/llm_tool.dart';
 import 'logging/copilot_event.dart';
@@ -17,7 +16,6 @@ import 'memory/memory_entry.dart';
 import 'retry/retry_engine.dart';
 import 'scene/scene_capture.dart';
 import 'scene/scene_compressor.dart';
-import 'scene/scene_enhancer.dart';
 import 'scene/scene_graph.dart';
 import 'scene/scene_node.dart';
 import 'scene/screenshot_capture.dart';
@@ -38,8 +36,8 @@ class CopilotSession {
   /// [goal] is the natural-language objective. [config] provides the LLM
   /// adapter, safety policy, and runtime options. [emit] is the event
   /// sink used to broadcast lifecycle events. Optional overrides for
-  /// [capture], [compressor], [executor], [screenshotCapture], and
-  /// [enhancer] allow dependency injection for testing.
+  /// [capture], [compressor], [executor], and [screenshotCapture]
+  /// allow dependency injection for testing.
   CopilotSession({
     required this.goal,
     required this.config,
@@ -48,12 +46,12 @@ class CopilotSession {
     SceneCompressor? compressor,
     ActionExecutor? executor,
     ScreenshotCapture? screenshotCapture,
-    SceneEnhancer? enhancer,
-  })  : _capture = capture ?? SceneCapture(),
+    bool Function()? isCancelled,
+  })  : _isCancelled = isCancelled,
+        _capture = capture ?? SceneCapture(),
         _compressor = compressor ?? const SceneCompressor(),
         _executor = executor ?? ActionExecutor(capture: capture),
-        _screenshotCapture = screenshotCapture ?? ScreenshotCapture(),
-        _enhancer = enhancer ?? const SceneEnhancer();
+        _screenshotCapture = screenshotCapture ?? ScreenshotCapture();
 
   /// User goal for this run.
   final String goal;
@@ -67,7 +65,9 @@ class CopilotSession {
   final SceneCompressor _compressor;
   final ActionExecutor _executor;
   final ScreenshotCapture _screenshotCapture;
-  final SceneEnhancer _enhancer;
+  final bool Function()? _isCancelled;
+
+  bool get _cancelledNow => _isCancelled?.call() ?? false;
 
   /// Runs the session to a terminal result.
   Future<CopilotRunResult> run() async {
@@ -95,39 +95,58 @@ class CopilotSession {
     final toolDefinitions = _mergedToolDefinitions();
 
     for (var step = 0; step < config.maxSteps; step++) {
+      if (_cancelledNow) {
+        return _finish('Cancelled.',
+            startTime: startTime,
+            steps: steps,
+            executedActions: executedActions,
+            cancelled: true);
+      }
       steps++;
       final scene = _observe();
       emit(CopilotSceneCaptured(scene));
 
-      String sceneJson;
+      final sceneJson = scene.toCompactJson();
+      String? stepImageBase64;
       if (config.enableScreenshots) {
         final screenshotBase64 = await _screenshotCapture.captureAsBase64();
         final shouldAttachScreenshot =
             !config.screenshotAsFallback || scene.nodes.length < 5;
-        sceneJson = jsonEncode(
-          _enhancer.enhanceSceneWithScreenshot(
-            scene,
-            base64Screenshot: shouldAttachScreenshot ? screenshotBase64 : null,
-          ),
-        );
-      } else {
-        sceneJson = scene.toCompactJson();
+        if (shouldAttachScreenshot &&
+            screenshotBase64 != null &&
+            screenshotBase64.isNotEmpty) {
+          stepImageBase64 = screenshotBase64;
+        }
       }
-      messages.add(builder.buildSceneMessage(sceneJson));
+      messages.add(builder.buildSceneMessage(
+        sceneJson,
+        imageBase64: stepImageBase64,
+        imageMimeType: stepImageBase64 == null ? null : 'image/png',
+      ));
+      final executedThisStep = <MapEntry<LlmToolCall, ActionResult>>[];
 
       final LlmResponse response;
       emit(CopilotLlmRequestStarted(step + 1));
       try {
         final retryConfig = config.retryConfig;
+        final Future<LlmResponse> request;
         if (retryConfig != null) {
           final retry = RetryEngine(retryConfig);
-          response = await retry.run(
+          request = retry.run(
             () => config.llm.complete(messages: messages, tools: toolDefinitions),
           );
         } else {
-          response = await config.llm
+          request = config.llm
               .complete(messages: messages, tools: toolDefinitions);
         }
+        final timeout = config.llmTimeout;
+        response = timeout == Duration.zero
+            ? await request
+            : await request.timeout(
+                timeout,
+                onTimeout: () => throw LlmException(
+                    'LLM request timed out after ${timeout.inMilliseconds}ms'),
+              );
       } catch (error) {
         final reason = 'LLM request failed: $error';
         emit(CopilotLlmRequestFailed(step + 1, reason));
@@ -135,6 +154,15 @@ class CopilotSession {
             startTime: startTime, steps: steps, executedActions: executedActions);
       }
       emit(CopilotLlmRequestSucceeded(step + 1));
+
+      // Cancellation during the in-flight request: never execute stale calls.
+      if (_cancelledNow) {
+        return _finish('Cancelled.',
+            startTime: startTime,
+            steps: steps,
+            executedActions: executedActions,
+            cancelled: true);
+      }
 
       final toolCalls = response.allToolCalls;
       if (toolCalls.isEmpty) {
@@ -201,6 +229,7 @@ class CopilotSession {
           'arguments': call.arguments,
           'result': result.toJson(),
         });
+        executedThisStep.add(MapEntry(call, result));
         if (call.name == 'done') {
           if (result.success) {
             emit(CopilotFinished(result.message));
@@ -328,6 +357,13 @@ class CopilotSession {
                 'recoverable': false,
               },
             });
+            executedThisStep.add(MapEntry(
+              entry.key,
+              approved
+                  ? ActionResult.success('Confirmation approved.')
+                  : ActionResult.failure('Confirmation denied.',
+                      recoverable: false),
+            ));
             if (!approved) {
               emit(const CopilotFinished('Confirmation denied.'));
               final collector = config.metricsCollector;
@@ -442,6 +478,7 @@ class CopilotSession {
               'arguments': result.key.key.arguments,
               'result': actionResult.toJson(),
             });
+            executedThisStep.add(MapEntry(result.key.key, actionResult));
             if (!actionResult.success && !actionResult.recoverable) {
               return _finish(actionResult.message,
                   startTime: startTime,
@@ -503,6 +540,7 @@ class CopilotSession {
             'arguments': entry.key.arguments,
             'result': actionResult.toJson(),
           });
+          executedThisStep.add(MapEntry(entry.key, actionResult));
           if (!actionResult.success && !actionResult.recoverable) {
             return _finish(actionResult.message,
                 startTime: startTime,
@@ -517,7 +555,7 @@ class CopilotSession {
         }
       }
 
-      messages.addAll(builder.buildActionResultMessages(actionResults));
+      messages.addAll(builder.buildToolHistory(executedThisStep));
     }
 
     await _finish(
@@ -530,12 +568,13 @@ class CopilotSession {
     return CopilotMaxStepsExceeded(config.maxSteps);
   }
 
-  Future<CopilotFailed> _finish(
+  Future<CopilotRunResult> _finish(
     String reason, {
     required DateTime startTime,
     required int steps,
     required int executedActions,
     bool succeeded = false,
+    bool cancelled = false,
     List<Map<String, Object?>> actions = const [],
   }) async {
     emit(CopilotFinished(reason));
@@ -559,7 +598,7 @@ class CopilotSession {
         timestamp: DateTime.now(),
       ));
     }
-    return CopilotFailed(reason);
+    return cancelled ? const CopilotCancelled() : CopilotFailed(reason);
   }
 
   SceneGraph _observe() => _compressor.compress(_capture.capture());

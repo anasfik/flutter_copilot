@@ -99,6 +99,7 @@ class CopilotConfig {
     this.screenshotAsFallback = true,
     this.memoryStore,
     this.memoryContextLimit = 10,
+    this.llmTimeout = const Duration(seconds: 60),
   })  : safetyPolicy = safetyPolicy ?? CopilotSafetyPolicy.defaults,
         customActions = customActions ?? const <String, CustomActionHandler>{},
         customActionTools = customActionTools ?? const <LlmTool>[];
@@ -190,4 +191,11 @@ class CopilotConfig {
   /// Only the most recent [memoryContextLimit] entries are loaded from the
   /// [memoryStore] and included in the LLM prompt. Defaults to 10.
   final int memoryContextLimit;
+
+  /// Maximum time to wait for a single LLM request.
+  ///
+  /// A request that exceeds this fails the run with [CopilotFailed] instead
+  /// of hanging forever. Use [Duration.zero] to disable the timeout.
+  /// Defaults to 60 seconds.
+  final Duration llmTimeout;
 }

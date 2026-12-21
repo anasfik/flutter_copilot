@@ -1,3 +1,5 @@
+import 'llm_adapter.dart';
+
 /// Chat message role.
 enum LlmRole { system, user, assistant, tool }
 
@@ -8,6 +10,9 @@ class LlmMessage {
     required this.role,
     required this.content,
     this.toolCallId,
+    this.toolCalls = const <LlmToolCall>[],
+    this.imageBase64,
+    this.imageMimeType,
   });
 
   /// Message role.
@@ -18,6 +23,15 @@ class LlmMessage {
 
   /// Tool call id for tool-role messages.
   final String? toolCallId;
+
+  /// Tool calls made by an assistant message (tool-history pairing).
+  final List<LlmToolCall> toolCalls;
+
+  /// Base64-encoded image attached to this message, if any.
+  final String? imageBase64;
+
+  /// MIME type of [imageBase64] (e.g. `image/png`).
+  final String? imageMimeType;
 
   /// Creates a system message.
   factory LlmMessage.system(String content) =>
@@ -30,6 +44,14 @@ class LlmMessage {
   /// Creates an assistant message.
   factory LlmMessage.assistant(String content) =>
       LlmMessage(role: LlmRole.assistant, content: content);
+
+  /// Creates an assistant message carrying the tool calls it selected.
+  factory LlmMessage.assistantWithToolCalls(List<LlmToolCall> calls) =>
+      LlmMessage(
+        role: LlmRole.assistant,
+        content: '',
+        toolCalls: calls,
+      );
 
   /// Creates a tool result message.
   factory LlmMessage.tool(String id, String content) {
