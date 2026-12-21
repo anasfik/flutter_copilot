@@ -82,10 +82,37 @@ class OpenAILlmAdapter implements LlmAdapter {
   }
 
   Map<String, Object?> _messageToJson(LlmMessage message) {
+    final Object content;
+    if (message.imageBase64 != null) {
+      final mime = message.imageMimeType ?? 'image/png';
+      content = <Object?>[
+        <String, Object?>{'type': 'text', 'text': message.content},
+        <String, Object?>{
+          'type': 'image_url',
+          'image_url': <String, Object?>{
+            'url': 'data:$mime;base64,${message.imageBase64}',
+          },
+        },
+      ];
+    } else {
+      content = message.content;
+    }
     return <String, Object?>{
       'role': message.role.name,
-      'content': message.content,
+      'content': content,
       if (message.toolCallId != null) 'tool_call_id': message.toolCallId,
+      if (message.toolCalls.isNotEmpty)
+        'tool_calls': <Object?>[
+          for (final call in message.toolCalls)
+            <String, Object?>{
+              'id': call.id,
+              'type': 'function',
+              'function': <String, Object?>{
+                'name': call.name,
+                'arguments': jsonEncode(call.arguments),
+              },
+            },
+        ],
     };
   }
 

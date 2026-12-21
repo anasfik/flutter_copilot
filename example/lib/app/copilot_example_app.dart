@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_copilot/flutter_copilot.dart';
+// The example has its own passive display panel below; the packaged
+// interactive CopilotPanel stays hidden here to avoid the name clash.
+import 'package:flutter_copilot/flutter_copilot.dart' hide CopilotPanel;
 
 import '../config/theme.dart';
 import '../state/app_state.dart';

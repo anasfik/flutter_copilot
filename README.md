@@ -188,7 +188,7 @@ Each cycle:
 | **Analytics & metrics** | Track success rates, duration, step counts, and token usage |
 | **Screenshot fallback** | Optional vision context for widgets with poor semantics |
 | **Event streaming** | Real-time progress events for UI feedback and logging |
-| **Provider-agnostic** | Works with OpenAI and any OpenAI-compatible API |
+| **Provider-agnostic** | Native OpenAI, Anthropic, and Gemini adapters; any OpenAI-compatible API works too |
 | **Sealed result types** | `CopilotCompleted`, `CopilotFailed`, `CopilotCancelled`, `CopilotMaxStepsExceeded` |
 | **Configurable autonomy** | `fullAccess` or `askBeforeSensitiveActions` mode |
 | **Fake adapter for tests** | Deterministic `FakeLlmAdapter` for unit and widget tests |
@@ -203,7 +203,7 @@ Each cycle:
 
 ```yaml
 dependencies:
-  flutter_copilot: ^0.12.0
+  flutter_copilot: ^1.0.0
 ```
 
 ### 2. Wrap your app with `CopilotApp`
@@ -250,6 +250,16 @@ switch (result) {
 
 That's it. The copilot handles navigation, form filling, toggling controls, and confirmation — all from a single natural-language string.
 
+Call `controller.cancel()` to stop an in-flight run (for example from a Cancel button); the run then returns `CopilotCancelled` and no further actions execute. Each LLM request is also bounded by `CopilotConfig.llmTimeout` (60s by default; `Duration.zero` disables it).
+
+If you don't want to build your own input UI, drop in the packaged `CopilotPanel` widget — it resolves the controller from `CopilotApp`, provides a goal text field and Run/Cancel controls, and shows a live status and event log:
+
+```dart
+CopilotPanel(), // inside a widget under CopilotApp
+```
+
+> **Security:** an API key embedded in a mobile/desktop binary can be extracted by anyone with the app. For production, route LLM calls through your own backend and keep the key server-side — the example app ships a minimal Cloudflare Worker proxy (`example/backend_proxy/worker.js`) that injects the key and forwards requests. In the example, point `OPENAI_ENDPOINT` at your proxy instead of passing a key.
+
 ---
 
 ## Configuration
@@ -282,7 +292,8 @@ CopilotConfig(
   // Print copilot events with debugPrint (default: false)
   debugLogging: true,
 
-  // --- v0.12.0 new options ---
+  // Per-request LLM timeout (default: 60s; Duration.zero disables)
+  llmTimeout: Duration(seconds: 60),
 
   // Retry configuration for transient LLM failures
   retryConfig: RetryConfig(
@@ -299,6 +310,12 @@ CopilotConfig(
   customActions: {
     'my_custom_tool': MyCustomHandler(),
   },
+
+  // Tool definitions the LLM sees for custom actions (same names as the
+  // handler keys above). Custom tools override built-ins by name.
+  customActionTools: [
+    LlmTool(name: 'my_custom_tool', description: '...', parameters: {...}),
+  ],
 
   // Collect usage metrics
   metricsCollector: MetricsCollector(),
@@ -569,15 +586,64 @@ CopilotConfig(
     'database_query': MyDatabaseHandler(),
     'send_notification': MyNotificationHandler(),
   },
+  customActionTools: const [
+    LlmTool(
+      name: 'database_query',
+      description: 'Runs a database query.',
+      parameters: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'query': <String, Object?>{'type': 'string'},
+        },
+        'required': <String>['query'],
+      },
+    ),
+    LlmTool(
+      name: 'send_notification',
+      description: 'Sends a push notification.',
+      parameters: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{
+          'text': <String, Object?>{'type': 'string'},
+        },
+        'required': <String>['text'],
+      },
+    ),
+  ],
 )
 ```
 
+`customActions` wires the **execution** side; `customActionTools` wires the
+**description** side. Without `customActionTools` the model never sees your
+tools in the tool list, so it can never call them on its own — supply one
+`LlmTool` descriptor per registered handler.
+
 ### How it works
 
-- When the model emits a tool call matching a registered handler, it's routed to your `CustomActionHandler`
-- The handler receives a `CustomAction` with the tool name and raw arguments
-- Return `ActionResult.success()` or `ActionResult.failure()` to continue or stop the run
-- Unregistered tools fall back to the default `ActionExecutor`
+- The descriptors in `customActionTools` are merged into the built-in tool
+  definitions sent on every model request. A descriptor named like a built-in
+  tool **overrides** that built-in definition (e.g. a stricter `done` schema);
+  the built-in set itself is never modified.
+- Dispatch is **custom-first**: when the model emits a tool call whose name is
+  registered in `customActions`, your `CustomActionHandler` executes it with
+  the raw arguments — the handler owns the argument shape, so the built-in
+  parser does not apply to it.
+- Unregistered names fall back to the built-in pipeline (the default
+  `ActionExecutor`).
+- Return `ActionResult.success()` or `ActionResult.failure()` to continue or
+  stop the run.
+
+### Terminal semantics (`done` / `fail`)
+
+When you register a handler under the name `done` or `fail`, it is consulted
+before the run ends:
+
+- `done` completes the run **only when the handler reports success** — this is
+  how an app verifies the goal against fresh state before accepting completion.
+  A failure with `recoverable: true` feeds the result back to the model and
+  the loop continues; a non-recoverable failure ends the run with the
+  handler's message.
+- `fail` ends the run with the handler's message.
 
 ---
 
@@ -651,7 +717,7 @@ CopilotConfig(
 ### How it works
 
 - When enabled, a screenshot is captured alongside the semantics tree
-- The screenshot is appended to the scene JSON sent to the LLM
+- The screenshot is sent as a real image part alongside the scene JSON (image parts are converted natively by every bundled adapter)
 - In fallback mode, screenshots are only sent when the compressed scene has fewer than 5 interactive nodes
 - Screenshots add token cost — use only when needed
 
@@ -742,6 +808,31 @@ OpenAILlmAdapter(
 ```
 
 Examples: OpenRouter, Together AI, Groq, fireworks.ai, LocalAI, LiteLLM, and similar services.
+
+### Anthropic (Claude)
+
+Native adapter speaking the Anthropic Messages API (system prompt, tool_use/tool_result blocks, and base64 image blocks are converted for you):
+
+```dart
+AnthropicLlmAdapter(
+  apiKey: 'YOUR_API_KEY',
+  model: 'claude-sonnet-4-5', // default
+  maxTokens: 4096,            // required by the API; default 4096
+)
+```
+
+### Google Gemini
+
+Native adapter speaking the Gemini `generateContent` API (systemInstruction, functionCall/functionResponse parts, and inline image data are converted for you):
+
+```dart
+GeminiLlmAdapter(
+  apiKey: 'YOUR_API_KEY',
+  model: 'gemini-2.5-flash', // default
+)
+```
+
+All three adapters accept an injectable `http.Client` and an `endpoint:` override, and surface failures as `LlmException`.
 
 ### Custom Providers
 
@@ -858,6 +949,8 @@ flutter_copilot/
 ├── llm/
 │   ├── LlmAdapter          # Abstract provider interface
 │   ├── OpenAILlmAdapter    # OpenAI / OpenAI-compatible implementation
+│   ├── AnthropicLlmAdapter # Anthropic Claude (native Messages API)
+│   ├── GeminiLlmAdapter    # Google Gemini (native generateContent API)
 │   ├── FakeLlmAdapter      # Deterministic adapter for tests
 │   ├── LlmMessage          # Chat message types
 │   └── LlmTool             # Tool schemas exposed to the model
@@ -947,13 +1040,19 @@ CopilotSession.run()
 
 The [`example/`](example) directory contains a full Material 3 demo app showing `flutter_copilot` in action.
 
+No code generation needed — config is read at runtime via `--dart-define`:
+
 ```bash
 cd example
 flutter pub get
-cp .env.example .env # or create .env with OPENAI_API_KEY
-dart run build_runner build
-flutter run
+# Option A: key in the binary (development only)
+flutter run --dart-define=OPENAI_API_KEY=sk-...
+# Option B: key server-side via the bundled proxy (recommended for production)
+# deploy example/backend_proxy/worker.js, set its OPENAI_API_KEY secret, then:
+flutter run --dart-define=OPENAI_ENDPOINT=https://your-worker.example.workers.dev/v1/chat/completions
 ```
+
+`backend_proxy` is a minimal Cloudflare Worker that forwards OpenAI-compatible chat-completion requests and injects the API key from a server-side secret, so no key ships in the app.
 
 The example app demonstrates:
 
@@ -1044,6 +1143,7 @@ New optional fields in `CopilotConfig`:
 | `memoryStore` | `MemoryStore?` | `null` | Multi-turn conversation memory |
 | `memoryContextLimit` | `int` | `10` | Max memory entries loaded as context |
 | `customActions` | `Map<String, CustomActionHandler>` | `{}` | Custom action handlers |
+| `customActionTools` | `List<LlmTool>` | `[]` | Custom tool descriptors merged into the LLM tool list (custom-first dispatch) |
 | `metricsCollector` | `MetricsCollector?` | `null` | Usage metrics collection |
 | `enableScreenshots` | `bool` | `false` | Optional screenshot fallback |
 | `screenshotAsFallback` | `bool` | `true` | Only screenshot when semantics insufficient |

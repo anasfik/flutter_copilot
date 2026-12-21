@@ -12,4 +12,3 @@ example/pubspec.lock
 .env
 *.env
 example/.env
-example/lib/env/env.g.dart
