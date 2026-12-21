@@ -1,4 +1,4 @@
-## Unreleased
+## 1.0.1
 
 - Documentation rework: corrected the README architecture tree and data-flow diagram (`SceneEnhancer` is no longer in the session path; the packaged `CopilotPanel` is documented), added an "Upgrading to 1.0.0" migration subsection, softened the absolute "no screenshots" claims (the fallback is optional), marked the Performance table as indicative, rewrote `example/README.md` for `--dart-define` config, and recorded the shipped outcome in the 1.0 design spec and implementation plan.
 
