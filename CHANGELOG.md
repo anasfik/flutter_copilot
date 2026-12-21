@@ -32,7 +32,7 @@ First stable release. Everything since 0.12.0, hardened for production use.
 ### Example & repo hygiene
 
 - Example app no longer needs `build_runner`/`envied` codegen: config comes from `String.fromEnvironment`, so a fresh clone passes `flutter analyze` at the repo root with zero setup.
-- Added GitHub Actions CI (`analyze` + `test` on every push/PR).
+- Added opt-in live provider smoke tests (`test/live_smoke_test.dart`, skipped unless keys are passed via `--dart-define`).
 
 ### Breaking changes (vs 0.12.0)
 

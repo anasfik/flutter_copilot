@@ -1072,6 +1072,17 @@ The example app demonstrates:
 flutter test
 ```
 
+### Live provider smoke tests
+
+`test/live_smoke_test.dart` makes one real request per provider and asserts a well-formed tool call comes back. The tests are skipped unless you pass keys explicitly, so the default run above stays offline:
+
+```bash
+flutter test test/live_smoke_test.dart \
+  --dart-define=OPENAI_API_KEY=... \
+  --dart-define=ANTHROPIC_API_KEY=... \
+  --dart-define=GEMINI_API_KEY=...
+```
+
 ### Example app
 
 ```bash
