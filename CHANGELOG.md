@@ -1,3 +1,7 @@
+## Unreleased
+
+- Documentation rework: corrected the README architecture tree and data-flow diagram (`SceneEnhancer` is no longer in the session path; the packaged `CopilotPanel` is documented), added an "Upgrading to 1.0.0" migration subsection, softened the absolute "no screenshots" claims (the fallback is optional), marked the Performance table as indicative, rewrote `example/README.md` for `--dart-define` config, and recorded the shipped outcome in the 1.0 design spec and implementation plan.
+
 ## 1.0.0
 
 First stable release. Everything since 0.12.0, hardened for production use.
@@ -39,9 +43,11 @@ First stable release. Everything since 0.12.0, hardened for production use.
 - `PromptBuilder.buildActionResultMessages` removed; use `buildToolHistory`.
 - `CopilotSession` no longer accepts a `SceneEnhancer` constructor parameter.
 - `LlmMessage` gained `toolCalls`, `imageBase64`, and `imageMimeType` fields (additive, non-breaking for readers; constructors unchanged).
-- Custom tools (from the 0.13.0 line): see the 0.13.0 section below — `CopilotConfig.customActionTools` is required for custom handlers to be visible to the model.
+- Custom tools (added in the unpublished 0.13.0 line, shipped in 1.0.0): `CopilotConfig.customActionTools` is required for custom handlers to be visible to the model. See the 0.13.0 section below for details.
 
 ## 0.13.0
+
+Never published standalone; shipped as part of 1.0.0.
 
 - Added `CopilotConfig.customActionTools` — custom tool descriptors merged into the LLM tool definitions. Without this, registered `customActions` were invisible to the model, which only ever saw the 18 built-in tools.
 - Custom-first dispatch: a tool call whose name is registered in `customActions` now runs through the handler with its raw arguments in every execution path (including batched calls); the handler owns the argument shape, so non-built-in-shaped arguments no longer abort the run as "invalid tool call".

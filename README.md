@@ -13,7 +13,7 @@
 
 ## Demo
 
-https://github.com/user-attachments/assets/7dcb8504-00b3-4f68-80d3-19f74df75417
+[▶ Watch the demo](https://github.com/user-attachments/assets/7dcb8504-00b3-4f68-80d3-19f74df75417)
 
 > **If you find flutter_copilot interesting or useful, please star the repo.** It helps others discover the project and encourages continued development. Every star counts.
 
@@ -176,7 +176,7 @@ Each cycle:
 
 | Feature | Description |
 |---|---|
-| **Semantics-first** | Reads Flutter's semantics tree — no screenshots, no OCR, no vision models |
+| **Semantics-first** | Reads Flutter's semantics tree — screenshots optional, no OCR or pixel-guessing required |
 | **18 action types** | Tap, long press, type, clear, replace, scroll, drag, slider, dismiss, keyboard, and more |
 | **Action batching** | Multiple independent actions in a single model step |
 | **Parallel execution** | Independent batched actions run concurrently via `Future.wait` |
@@ -941,7 +941,7 @@ flutter_copilot/
 ├── scene/
 │   ├── SceneCapture        # Reads Flutter's live semantics tree
 │   ├── SceneCompressor     # Reduces scene to model-friendly JSON
-│   ├── SceneEnhancer       # Appends screenshot context to scene
+│   ├── SceneEnhancer       # Standalone screenshot-JSON helper (session sends image parts directly)
 │   ├── ScreenshotCapture   # Optional screenshot capture
 │   ├── SceneGraph          # Captured UI representation
 │   └── SceneNode           # Individual semantics node
@@ -978,8 +978,11 @@ flutter_copilot/
 │   ├── CopilotMetrics      # Metrics for a single run
 │   └── MetricsCollector    # Stores history and computes summaries
 │
+├── ui/
+│   └── CopilotPanel        # Packaged prompt field with Run/Cancel and live event log
+│
 ├── session/
-│   └── PromptBuilder       # Builds LLM messages (system prompt, memory, scene)
+│   └── PromptBuilder       # Builds LLM messages (system prompt, memory, scene, tool history)
 │
 └── logging/
     └── CopilotEvent        # Sealed event hierarchy (10 event types)
@@ -996,8 +999,7 @@ CopilotSession.run()
     ├──▶ MemoryStore.getRecent()      → Previous context
     ├──▶ SceneCapture.capture()       → SemanticsNode tree
     ├──▶ SceneCompressor.compress()   → SceneGraph (compressed)
-    ├──▶ ScreenshotCapture.capture()  → Optional base64 PNG
-    ├──▶ SceneEnhancer.enhance()      → Enhanced scene JSON
+    ├──▶ ScreenshotCapture.capture()  → Optional PNG, attached to the scene message as an image part
     ├──▶ RetryEngine.run()            → Retry wrapper
     │   └──▶ LlmAdapter.complete()   → LlmResponse (tool calls)
     ├──▶ CopilotAction.fromToolCall() → CopilotAction
@@ -1138,9 +1140,25 @@ testWidgets('completes a multi-step plan', (tester) async {
 | Pointer event execution | <500ms |
 | Full step (capture → LLM → execute) | 1–3s |
 
+Indicative ranges only — your numbers will depend on screen complexity, device, and provider. Measure with your provider's usage reporting before quoting them.
+
 ---
 
 ## Migration Guide
+
+### Upgrading to 1.0.0
+
+1.0.0 is the first stable release. New in this release: native `AnthropicLlmAdapter` and `GeminiLlmAdapter`, the packaged `CopilotPanel` widget, `CopilotController.cancel()`, and `CopilotConfig.llmTimeout` (default 60s; `Duration.zero` disables).
+
+**Breaking changes (vs 0.12.0):**
+
+- `PromptBuilder.buildActionResultMessages` was removed. The session now appends one assistant `tool_calls` message plus one `tool` result message per executed call — use `PromptBuilder.buildToolHistory` if you built messages yourself.
+- `CopilotSession` no longer accepts a `SceneEnhancer` constructor parameter. Screenshots travel as image parts on the scene message; `SceneEnhancer` remains available for direct use.
+- `LlmMessage` gained `toolCalls`, `imageBase64`, and `imageMimeType` fields. This is additive: existing constructors are unchanged.
+
+**Custom tools:** register descriptors in `CopilotConfig.customActionTools` using the same names as your `customActions` handlers. Without descriptors the model only sees the 18 built-in tools. Custom-first dispatch runs handlers with raw arguments in every execution path, and a descriptor named like a built-in overrides that built-in's definition.
+
+**Screenshot fallback** now sends a real image part (OpenAI `image_url`, Anthropic base64 image block, Gemini `inlineData`) instead of base64 text inside the scene JSON, which vision models cannot see.
 
 ### Upgrading to 0.12.0
 
@@ -1154,7 +1172,6 @@ New optional fields in `CopilotConfig`:
 | `memoryStore` | `MemoryStore?` | `null` | Multi-turn conversation memory |
 | `memoryContextLimit` | `int` | `10` | Max memory entries loaded as context |
 | `customActions` | `Map<String, CustomActionHandler>` | `{}` | Custom action handlers |
-| `customActionTools` | `List<LlmTool>` | `[]` | Custom tool descriptors merged into the LLM tool list (custom-first dispatch) |
 | `metricsCollector` | `MetricsCollector?` | `null` | Usage metrics collection |
 | `enableScreenshots` | `bool` | `false` | Optional screenshot fallback |
 | `screenshotAsFallback` | `bool` | `true` | Only screenshot when semantics insufficient |
@@ -1191,4 +1208,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full guide.
 
 ---
 
-**One-liner:** `flutter_copilot` turns your Flutter app into an AI-operable interface using the semantics tree — no screenshots, no overlay chatbot, just natural-language goals becoming real UI actions.
+**One-liner:** `flutter_copilot` turns your Flutter app into an AI-operable interface using the semantics tree (with an optional screenshot fallback) — no overlay chatbot, just natural-language goals becoming real UI actions.

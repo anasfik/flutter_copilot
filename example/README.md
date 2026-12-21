@@ -1,25 +1,27 @@
 # flutter_copilot example
 
-Interactive demo app for `flutter_copilot` using the real
-`OpenAILlmAdapter`.
+Interactive demo app for `flutter_copilot` using the real `OpenAILlmAdapter`.
+Configuration comes from `--dart-define` values (see `lib/env/env.dart`) — no
+`.env` file and no code generation step.
 
-Create `example/.env`:
-
-```dotenv
-OPENAI_API_KEY=your_key_here
-OPENAI_MODEL=gpt-4.1
-OPENAI_ENDPOINT=
-```
-
-Then generate the Envied file and run:
+Run it with a key baked in at build time (development only; anything in the
+binary can be extracted):
 
 ```bash
-fvm dart run build_runner build
-fvm flutter run -d linux
+cd example
+flutter pub get
+flutter run --dart-define=OPENAI_API_KEY=sk-...
 ```
 
-For an OpenAI-compatible provider, set `OPENAI_MODEL` and `OPENAI_ENDPOINT`
-in `.env`.
+Or keep the key server-side: deploy `backend_proxy/worker.js` (a minimal
+Cloudflare Worker that injects the key from a secret), then point the app at it:
+
+```bash
+flutter run --dart-define=OPENAI_ENDPOINT=https://your-worker.example.workers.dev/v1/chat/completions
+```
+
+For another OpenAI-compatible provider, set `OPENAI_ENDPOINT` to its
+`/chat/completions` URL and `OPENAI_MODEL` to a tool-calling model it serves.
 
 Try prompts such as:
 

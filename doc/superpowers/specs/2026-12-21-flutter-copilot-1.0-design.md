@@ -1,5 +1,7 @@
 # flutter_copilot 1.0 product design
 
+**Status:** Shipped as flutter_copilot 1.0.0 on 2026-12-21 (pub.dev + GitHub release `v1.0.0`). This document records the design as planned; deviations are noted under Outcome at the end.
+
 ## Intent
 Turn flutter_copilot (v0.12.0 + PR #1, local master `2b921d0`) from a
 promising package into a credible, publishable 1.0 product plugin.
@@ -40,7 +42,7 @@ promising package into a credible, publishable 1.0 product plugin.
 - Deploying the proxy, pushing to GitHub, or publishing to pub.dev
   (approval-gated, done only on explicit go).
 - Streaming responses, embeddings, non-Flutter targets.
-- Hosted docs site generator; README + `docs/` markdown suffice for 1.0.
+- Hosted docs site generator; README + `doc/` markdown suffice for 1.0.
 
 ## Constraints
 - Public API stays backward compatible except
@@ -60,3 +62,20 @@ promising package into a credible, publishable 1.0 product plugin.
 ## Acceptance
 `flutter test` all pass, `flutter analyze` (root, incl. example) clean,
 `dart pub publish --dry-run` succeeds, example builds for web.
+
+## Outcome (2026-12-21)
+
+All goals delivered in 1.0.0 (85 unit/widget tests pass, root analyze clean,
+example web build passes, Gemini adapter verified with a live smoke test).
+Deviations from the plan:
+
+- A GitHub Actions CI workflow was added for the release, then removed at
+  maintainer direction (no GitHub Actions reliance). Live provider
+  verification uses the opt-in `test/live_smoke_test.dart` instead
+  (`--dart-define` keys; skipped by default).
+- Tool-schema conversion for Anthropic/Gemini lives inside the adapters
+  rather than as `LlmTool.toAnthropicToolJson` / `toGeminiToolJson`.
+- Gemini synthetic call ids are `gemini_call_<n>` (counter); tool results
+  are keyed by function name resolved from the call history.
+- Push, publish, and the `v1.0.0` GitHub release happened on explicit
+  approval after dry-run and live smoke tests passed.
