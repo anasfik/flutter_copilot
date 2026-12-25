@@ -77,7 +77,7 @@ Many AI UI agents depend on screenshots and vision models. That can be slower, m
 `flutter_copilot` works from the Flutter semantics tree, so the model sees a compact, structured representation of the current UI:
 
 - **Lower token usage** than sending screenshots.
-- **Better privacy** because screenshots never leave the device.
+- **Less image data by default** because the semantics-first path does not send screenshots. If optional screenshot context is enabled, images may be sent to the configured model provider.
 - **More deterministic** UI understanding.
 - **Better compatibility** with accessibility-friendly apps.
 - **Less dependence** on visual layout changes.
